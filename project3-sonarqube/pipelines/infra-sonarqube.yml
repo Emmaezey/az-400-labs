@@ -1,0 +1,31 @@
+# Deploys the SonarQube server with Bicep from a pipeline (infrastructure as code, no portal clicks).
+# Needs an "Azure Resource Manager" service connection using workload identity federation
+# (the current recommended auth; secret-based connections are the legacy option) named sc-azure,
+# and a secret pipeline variable SONAR_DB_PASSWORD.
+trigger:
+  branches:
+    include: [ main ]
+  paths:
+    include: [ infra/bicep/* ]
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  resourceGroup: rg-az400-project3-sonarqube
+  location: eastus
+
+steps:
+  - task: AzureCLI@2
+    displayName: Deploy SonarQube (Bicep)
+    inputs:
+      azureSubscription: sc-azure
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        az group create -n $(resourceGroup) -l $(location) -o none
+        az deployment group create -g $(resourceGroup) \
+          --parameters infra/bicep/main.bicepparam \
+          --query properties.outputs.sonarUrl.value -o tsv
+    env:
+      SONAR_DB_PASSWORD: $(SONAR_DB_PASSWORD)

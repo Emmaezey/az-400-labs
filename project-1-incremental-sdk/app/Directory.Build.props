@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    The third-party SDK is NOT in source control and NOT on nuget.org.
+    It is installed on the build agent, and the agent exposes its location
+    through the FABRIKAM_SDK_HOME environment variable (which also becomes an
+    agent *capability* that pipelines can demand).
+  -->
+  <PropertyGroup>
+    <FabrikamSdkHome>$(FABRIKAM_SDK_HOME)</FabrikamSdkHome>
+    <Deterministic>true</Deterministic>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

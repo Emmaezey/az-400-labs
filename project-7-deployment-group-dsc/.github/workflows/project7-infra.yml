@@ -1,0 +1,58 @@
+# GitHub Actions version of pipelines/azure-pipelines-infra.yml
+# OIDC login: create an Entra app / user-assigned identity with a federated
+# credential for this repo, then set repo secrets/vars below. No client secret.
+name: project7-infra
+
+on:
+  workflow_dispatch:
+    inputs:
+      stateTool:
+        description: "automation-dsc (exam answer) or machine-configuration (non-deprecated)"
+        type: choice
+        options: [ automation-dsc, machine-configuration ]
+        default: machine-configuration
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  RG: rg-p7-project7
+  LOCATION: eastus2
+
+jobs:
+  deploy:
+    runs-on: windows-latest     # Windows so the MC package compiles natively
+    environment: project7        # add required reviewers here
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Bicep
+        shell: bash
+        run: |
+          az group create -n "$RG" -l "$LOCATION" -o none
+          az deployment group create -g "$RG" -n "project7-${{ github.run_id }}" \
+            -f project-7-deployment-group-dsc/infra/bicep/main.bicep \
+            -p adminPassword='${{ secrets.P7_ADMIN_PASSWORD }}' \
+               allowedRdpSource='${{ vars.P7_MY_IP_CIDR }}' \
+               azdoOrgUrl='${{ vars.AZDO_ORG_URL }}' \
+               azdoPat='${{ secrets.AZDO_PAT }}' \
+               enableMachineConfiguration=${{ inputs.stateTool == 'machine-configuration' }} \
+            --query properties.outputs -o json
+
+      - name: Build + assign Machine Configuration package
+        if: inputs.stateTool == 'machine-configuration'
+        uses: azure/powershell@v2
+        with:
+          azPSVersion: latest
+          inlineScript: |
+            Install-Module GuestConfiguration, PSDscResources -Force -Scope CurrentUser
+            Install-Module PSDesiredStateConfiguration -RequiredVersion 2.0.7 -Force -Scope CurrentUser
+            ./project-7-deployment-group-dsc/machine-configuration/build-and-assign.ps1 `
+              -ResourceGroupName $env:RG -StorageAccountName "${{ vars.P7_MC_STORAGE }}" -Location $env:LOCATION

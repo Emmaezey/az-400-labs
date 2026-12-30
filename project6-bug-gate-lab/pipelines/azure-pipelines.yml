@@ -1,0 +1,110 @@
+# Project 6: build and deployment pipeline.
+# Deployment is allowed only if the shared query "Active Bugs" returns 0 work items.
+#
+# Two enforcement layers (see README):
+#   1. BugGate stage: an agentless (server) job running the Query Work Items task.
+#      Fails right away if the bug count is above 0.
+#   2. Optional: an "Invoke REST API" check on the p6-production environment
+#      that re-evaluates the same query every few minutes until it passes or times out.
+
+trigger:
+  branches:
+    include: [ main ]
+  paths:
+    include: [ app/* ]
+
+pr: none
+
+variables:
+  # ---- Edit these three for your lab ----
+  azureServiceConnection: 'sc-az400-p6'          # Azure Resource Manager service connection name
+  webAppName: '<your-web-app-name>'              # output of infra deploy (webAppName)
+  bugQueryId: '<guid-of-Shared-Queries/Active-Bugs>'  # printed by scripts/setup-azdo.sh
+  # ---------------------------------------
+  nodeVersion: '20.x'
+
+stages:
+# ---------------------------------------------------------------- Build (CI)
+- stage: Build
+  displayName: Build and test
+  jobs:
+  - job: Build
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+    - task: UseNode@1
+      inputs:
+        version: $(nodeVersion)
+
+    - script: node --test --test-reporter=junit --test-reporter-destination=test-results.xml test/*.test.js
+      workingDirectory: app
+      displayName: Run unit tests
+
+    - task: PublishTestResults@2
+      condition: succeededOrFailed()
+      inputs:
+        testResultsFormat: JUnit
+        testResultsFiles: app/test-results.xml
+        testRunTitle: Unit tests
+
+    - task: ArchiveFiles@2
+      displayName: Zip app
+      inputs:
+        rootFolderOrFile: app
+        includeRootFolder: false
+        archiveType: zip
+        archiveFile: $(Build.ArtifactStagingDirectory)/app.zip
+
+    - publish: $(Build.ArtifactStagingDirectory)/app.zip
+      artifact: drop
+
+# ---------------------------------------------------------------- Bug gate
+- stage: BugGate
+  displayName: Gate - active bugs must be 0
+  dependsOn: Build
+  jobs:
+  - job: QueryActiveBugs
+    displayName: Query Work Items (max 0)
+    pool: server          # agentless job: the Query Work Items task only runs on the server
+    timeoutInMinutes: 5
+    steps:
+    - task: queryWorkItems@0
+      displayName: Active bugs <= 0
+      inputs:
+        queryId: $(bugQueryId)
+        maxThreshold: '0'
+        minThreshold: '0'
+
+# ---------------------------------------------------------------- Deploy (CD)
+- stage: DeployProd
+  displayName: Deploy to production
+  dependsOn: BugGate
+  condition: succeeded()
+  jobs:
+  - deployment: DeployWebApp
+    displayName: Deploy to App Service
+    pool:
+      vmImage: ubuntu-latest
+    environment: p6-production     # checks on this environment run before this job starts
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: AzureWebApp@1
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              appType: webAppLinux
+              appName: $(webAppName)
+              package: $(Pipeline.Workspace)/drop/app.zip
+              runtimeStack: 'NODE|20-lts'
+              startUpCommand: 'node src/server.js'
+              appSettings: '-BUILD_ID $(Build.BuildNumber)'
+
+          - script: |
+              url="https://$(webAppName).azurewebsites.net/health"
+              for i in 1 2 3 4 5 6; do
+                curl -fsS "$url" && exit 0
+                echo "Waiting for app..."; sleep 10
+              done
+              echo "Smoke test failed"; exit 1
+            displayName: Smoke test /health

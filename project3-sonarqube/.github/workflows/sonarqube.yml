@@ -1,0 +1,55 @@
+# GitHub Actions equivalent of pipelines/azure-pipelines.yml
+# Repository secrets needed (Settings > Secrets and variables > Actions):
+#   SONAR_TOKEN     - a SonarQube token (project analysis or global analysis token)
+#   SONAR_HOST_URL  - e.g. http://sonar-az400-xxxxxx.eastus.azurecontainer.io:9000
+name: sonarqube
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'app/**', '.github/workflows/sonarqube.yml' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # needed for accurate new-code detection
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install and test with coverage
+        run: |
+          pip install -r requirements-dev.txt
+          pytest --cov=src --cov-report=xml:coverage.xml --junitxml=test-results.xml
+
+      # Reads app/sonar-project.properties. qualitygate.wait makes this step fail if the gate is red.
+      - name: SonarQube scan
+        uses: SonarSource/sonarqube-scan-action@v7
+        with:
+          projectBaseDir: app
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+  package:
+    needs: analyze   # gate passed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t inventory:${{ github.sha }} app

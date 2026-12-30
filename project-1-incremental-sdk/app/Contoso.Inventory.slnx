@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Contoso.Inventory.Cli/Contoso.Inventory.Cli.csproj" />
+    <Project Path="src/Contoso.Inventory.Core/Contoso.Inventory.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Contoso.Inventory.Tests/Contoso.Inventory.Tests.csproj" />
+  </Folder>
+</Solution>

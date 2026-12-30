@@ -1,0 +1,78 @@
+# THE build policy for Project2, defined once.
+# Both the upstream pipeline (pr-validation.yml) and Team2's fork pipeline
+# (fork-validation.yml) "extend" this file, so a change made anywhere in a
+# fork has to pass exactly the same checks as a PR into Project2.
+
+parameters:
+  - name: pythonVersion
+    type: string
+    default: '3.12'
+
+variables:
+  imageName: 'contoso-inventory'
+
+stages:
+  - stage: Test
+    jobs:
+      - job: UnitTests
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: ${{ parameters.pythonVersion }}
+
+          - script: |
+              python -m pip install --upgrade pip
+              pip install -r app/requirements-dev.txt
+            displayName: Install dependencies
+
+          - script: flake8 app --max-line-length 100
+            displayName: Lint
+
+          - script: |
+              cd app
+              pytest --junitxml=../test-results.xml --cov=. --cov-report=xml:../coverage.xml
+            displayName: Run unit tests
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFiles: test-results.xml
+              testRunTitle: 'Unit tests ($(Build.Reason))'
+
+          - task: PublishCodeCoverageResults@2
+            condition: succeededOrFailed()
+            inputs:
+              summaryFileLocation: coverage.xml
+
+  - stage: Container
+    dependsOn: Test
+    jobs:
+      - job: BuildAndSmokeTest
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - script: |
+              echo "Build reason: $(Build.Reason)"
+              echo "Source branch: $(Build.SourceBranch)"
+              echo "PR source repo: $(System.PullRequest.SourceRepositoryURI)"
+            displayName: Show where this build came from
+
+          - script: docker build -t $(imageName):$(Build.BuildId) app
+            displayName: Docker build
+
+          - script: |
+              set -e
+              docker run -d --name smoke -p 8080:8080 $(imageName):$(Build.BuildId)
+              for i in $(seq 1 20); do
+                if curl -fsS http://localhost:8080/health; then echo; echo "Smoke test passed"; exit 0; fi
+                sleep 1
+              done
+              docker logs smoke
+              exit 1
+            displayName: Smoke test the container
+
+          # Pushing to a registry is deliberately skipped for PR builds:
+          # code from a fork must never publish artifacts or touch secrets.
+          # (Project4 in the series covers pushing to ACR.)

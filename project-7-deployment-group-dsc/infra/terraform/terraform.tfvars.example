@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (git-ignored) or use TF_VAR_* environment variables.
+prefix                = "p7"
+location              = "eastus2"
+vm_count              = 2
+allowed_rdp_source    = "203.0.113.10/32"   # your IP
+azdo_org_url          = "https://dev.azure.com/yourorg"
+azdo_project          = "Project7"
+deployment_group_name = "Group7"
+# admin_password = set TF_VAR_admin_password
+# azdo_pat       = set TF_VAR_azdo_pat

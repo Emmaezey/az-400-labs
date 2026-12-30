@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Stand-in for a closed-source, third-party SDK.
+    In real life you would NOT have this source: the vendor gives you a
+    licensed installer/zip that must be installed on the build machine.
+    We build it once (scripts/package-vendor-sdk.sh) to produce that "installer".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Fabrikam.Barcode</AssemblyName>
+    <Version>3.2.0</Version>
+    <Company>Fabrikam (fictional vendor)</Company>
+    <!-- Used by the optional Azure Artifacts exercise -->
+    <PackageId>Fabrikam.Barcode</PackageId>
+    <Authors>Fabrikam</Authors>
+    <Description>Fictional third-party barcode SDK used in the AZ-400 Project 1 lab.</Description>
+  </PropertyGroup>
+</Project>

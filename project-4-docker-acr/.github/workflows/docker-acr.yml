@@ -1,0 +1,54 @@
+# GitHub Actions version of Project 4.
+# Auth uses OpenID Connect (no stored passwords). See README step 6 for setup.
+# Repository secrets:   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+# Repository variables: ACR_NAME (e.g. acraz400p4demo123)
+
+name: Build and push to ACR
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'app/**' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # needed for OIDC login to Azure
+  contents: read
+
+env:
+  IMAGE_NAME: project4-web
+
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image (PR validation)
+        if: github.event_name == 'pull_request'
+        run: docker build -t $IMAGE_NAME:${{ github.sha }} ./app
+
+      - name: Azure login (OIDC)
+        if: github.event_name != 'pull_request'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Log in to ACR
+        if: github.event_name != 'pull_request'
+        run: az acr login --name ${{ vars.ACR_NAME }}
+
+      - name: Build and push
+        if: github.event_name != 'pull_request'
+        run: |
+          REGISTRY=${{ vars.ACR_NAME }}.azurecr.io
+          docker build \
+            --build-arg APP_VERSION=${{ github.sha }} \
+            -t $REGISTRY/$IMAGE_NAME:${{ github.sha }} \
+            -t $REGISTRY/$IMAGE_NAME:latest \
+            ./app
+          docker push --all-tags $REGISTRY/$IMAGE_NAME

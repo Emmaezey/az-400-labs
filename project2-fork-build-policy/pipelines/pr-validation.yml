@@ -1,0 +1,16 @@
+# Project2 upstream pipeline. Two jobs:
+#   1. CI on every push to main (trigger below).
+#   2. PR validation. In Azure Repos the YAML "pr:" keyword is IGNORED;
+#      PR builds are started by the build validation BRANCH POLICY on main.
+#      That policy is the "automatic build policy" from the exam scenario.
+#
+# When Team2 opens a PR from their fork, this pipeline runs in Project2,
+# against the merge of the fork's branch into main.
+# The checks themselves live in templates/validation.yml, shared with the fork.
+
+trigger:
+  branches:
+    include: [main]
+
+extends:
+  template: templates/validation.yml

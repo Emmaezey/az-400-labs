@@ -1,0 +1,6 @@
+SELECT [System.Id], [System.Title], [System.State], [System.AssignedTo]
+FROM WorkItems
+WHERE [System.TeamProject] = @project
+  AND [System.WorkItemType] = 'Bug'
+  AND [System.State] NOT IN ('Done', 'Closed', 'Resolved', 'Removed')
+ORDER BY [System.Id]

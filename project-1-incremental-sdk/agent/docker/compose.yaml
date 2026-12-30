@@ -1,0 +1,32 @@
+# Run from the lab root:
+#   docker compose -f agent/docker/compose.yaml --profile azure up -d --build    # Azure Pipelines agent
+#   docker compose -f agent/docker/compose.yaml --profile github up -d --build   # GitHub Actions runner
+name: az400-project1-agent
+
+services:
+  azp-agent:
+    profiles: [azure]
+    build:
+      context: ../..
+      dockerfile: agent/docker/Dockerfile
+    image: az400-p1-agent:latest
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - azp-work:/azp/_work # persisted workspace = incremental builds across runs
+
+  gh-runner:
+    profiles: [github]
+    image: az400-p1-agent:latest
+    build:
+      context: ../..
+      dockerfile: agent/docker/Dockerfile
+    entrypoint: ["/usr/local/bin/start-gh.sh"]
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - gh-work:/runner/_work
+
+volumes:
+  azp-work:
+  gh-work:

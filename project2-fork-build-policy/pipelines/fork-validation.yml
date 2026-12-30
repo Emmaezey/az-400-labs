@@ -1,0 +1,33 @@
+# Team2's fork pipeline (runs in Team2-Sandbox against inventory-api-fork).
+#
+# Requirement: "any intermediary changes performed by Team2 on a copy of
+# Project2 will be subject to the same restrictions as the ones defined in
+# the build policy of Project2."
+#
+# How this meets it:
+#   * trigger on EVERY branch: each intermediary push in the fork is validated
+#   * extends the SAME template as Project2's pipeline: identical checks
+#   * a build validation policy on the fork's main (created by Terraform/CLI
+#     with the same settings as Project2's) gates PRs inside the fork too
+
+trigger:
+  branches:
+    include: ['*']
+
+extends:
+  template: templates/validation.yml
+
+# --- Hardened variant (optional, see README Part 6) -------------------------
+# Take the template from Project2's repo instead of the fork's own copy, so
+# Team2 cannot weaken the checks by editing templates/validation.yml in the
+# fork. Replace the "extends" block above with:
+#
+# resources:
+#   repositories:
+#     - repository: upstream
+#       type: git
+#       name: Project2/inventory-api
+#       ref: refs/heads/main
+#
+# extends:
+#   template: pipelines/templates/validation.yml@upstream

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <UsesFabrikamSdk>true</UsesFabrikamSdk>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Binary reference to the SDK installed on the agent (not a NuGet package). -->
+    <Reference Include="Fabrikam.Barcode">
+      <HintPath>$(FabrikamSdkHome)/lib/Fabrikam.Barcode.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

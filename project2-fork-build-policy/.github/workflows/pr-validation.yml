@@ -1,0 +1,56 @@
+# GitHub equivalent of the Project2 build policy.
+# A ruleset on main (see github/setup-github.sh) makes the "validate" check
+# required, so a PR from a fork cannot merge until this workflow passes.
+#
+# Uses "pull_request" (NOT pull_request_target): fork code runs with a
+# read-only GITHUB_TOKEN and no repository secrets. That is the safe default.
+name: pr-validation
+
+# push on ALL branches: when Team2 enables Actions in their fork, every
+# intermediary push there runs the same checks as a PR into upstream.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r app/requirements-dev.txt
+
+      - name: Lint
+        run: flake8 app --max-line-length 100
+
+      - name: Unit tests
+        working-directory: app
+        run: pytest --junitxml=../test-results.xml
+
+      - name: Show where this build came from
+        run: |
+          echo "Event: ${{ github.event_name }}"
+          echo "Head repo: ${{ github.event.pull_request.head.repo.full_name || github.repository }}"
+
+      - name: Docker build
+        run: docker build -t contoso-inventory:${{ github.sha }} app
+
+      - name: Smoke test the container
+        run: |
+          docker run -d --name smoke -p 8080:8080 contoso-inventory:${{ github.sha }}
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:8080/health; then echo; echo "Smoke test passed"; exit 0; fi
+            sleep 1
+          done
+          docker logs smoke
+          exit 1

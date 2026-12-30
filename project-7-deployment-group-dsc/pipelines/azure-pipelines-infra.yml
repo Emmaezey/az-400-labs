@@ -1,0 +1,70 @@
+# Infra pipeline: deploys main.bicep (VMs + Automation DSC + agent registration)
+# and then checks DSC node compliance.
+#
+# Needs:
+#   * ARM service connection named "sc-project7" (workload identity federation)
+#   * Variable group "project7-secrets" with: adminPassword, myIpCidr, azdoPat (all secret)
+trigger: none
+
+variables:
+  - group: project7-secrets
+  - name: resourceGroup
+    value: rg-p7-project7
+  - name: location
+    value: eastus2
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Validate
+    jobs:
+      - job: WhatIf
+        steps:
+          - task: AzureCLI@2
+            displayName: what-if
+            inputs:
+              azureSubscription: sc-project7
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az group create -n $(resourceGroup) -l $(location) -o none
+                az deployment group what-if -g $(resourceGroup) \
+                  -f infra/bicep/main.bicep \
+                  -p adminPassword='$(adminPassword)' allowedRdpSource='$(myIpCidr)' \
+                     azdoOrgUrl='$(System.CollectionUri)' azdoPat='$(azdoPat)'
+
+  - stage: Deploy
+    dependsOn: Validate
+    jobs:
+      - deployment: Infra
+        environment: project7-infra        # add an Approval check on this environment
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: AzureCLI@2
+                  displayName: Deploy Bicep
+                  inputs:
+                    azureSubscription: sc-project7
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az deployment group create -g $(resourceGroup) -n project7-$(Build.BuildId) \
+                        -f infra/bicep/main.bicep \
+                        -p adminPassword='$(adminPassword)' allowedRdpSource='$(myIpCidr)' \
+                           azdoOrgUrl='$(System.CollectionUri)' azdoPat='$(azdoPat)' \
+                        --query properties.outputs -o json
+                - task: AzurePowerShell@5
+                  displayName: Report DSC node compliance
+                  inputs:
+                    azureSubscription: sc-project7
+                    azurePowerShellVersion: LatestVersion
+                    ScriptType: InlineScript
+                    Inline: |
+                      $aa = (Get-AzAutomationAccount -ResourceGroupName '$(resourceGroup)')[0]
+                      Start-Sleep -Seconds 120
+                      $nodes = Get-AzAutomationDscNode -ResourceGroupName $aa.ResourceGroupName -AutomationAccountName $aa.AutomationAccountName
+                      $nodes | Format-Table Name, NodeConfigurationName, Status, LastSeen
+                      if ($nodes | Where-Object Status -eq 'Failed') { throw 'At least one Group7 node failed DSC.' }

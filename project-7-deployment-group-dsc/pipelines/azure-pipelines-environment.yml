@@ -1,0 +1,50 @@
+# MODERN YAML EQUIVALENT of a deployment group.
+#
+# Deployment groups only work in CLASSIC release pipelines. In YAML you use an
+# Environment with Virtual machine resources instead (Pipelines > Environments >
+# New > Virtual machines > copy the registration script onto each VM).
+#
+# Register the Group7 VMs into an environment named "Group7-env" with tag "web",
+# then this pipeline does a rolling deployment, 1 VM at a time.
+trigger:
+  branches:
+    include: [ main ]
+  paths:
+    include: [ app/* ]
+
+stages:
+  - stage: Build
+    jobs:
+      - job: Build
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - publish: app
+            artifact: webapp
+
+  - stage: Deploy
+    dependsOn: Build
+    jobs:
+      - deployment: DeployWeb
+        displayName: Rolling deploy to Group7 VMs
+        environment:
+          name: Group7-env
+          resourceType: VirtualMachine
+          tags: web
+        strategy:
+          rolling:
+            maxParallel: 1          # like "One target at a time" in classic
+            deploy:
+              steps:
+                - download: current
+                  artifact: webapp
+                - powershell: |
+                    & "$(Pipeline.Workspace)\webapp\deploy.ps1" -Source "$(Pipeline.Workspace)\webapp\site" -Build "$(Build.BuildNumber)"
+                  displayName: Deploy site
+            routeTraffic:
+              steps:
+                - script: echo "Hook for load balancer drain/undrain"
+            on:
+              failure:
+                steps:
+                  - script: echo "Rollback would go here"

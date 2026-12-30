@@ -1,0 +1,91 @@
+# Project 4: build a Docker image from the EXISTING Dockerfile and push it to ACR.
+#
+# One-time setup (see README step 4):
+#   Project settings > Service connections > New > Docker Registry > Azure Container Registry
+#   Pick your subscription and ACR, name the connection "acr-connection".
+#   For the optional deploy stage, also create an Azure Resource Manager connection "azure-rm-connection"
+#   and an Environment named "dev".
+
+trigger:
+  branches:
+    include: [ main ]
+  paths:
+    include: [ app/* ]
+
+pr:
+  branches:
+    include: [ main ]
+
+variables:
+  dockerRegistryServiceConnection: 'acr-connection'   # Docker Registry service connection name
+  imageRepository: 'project4-web'
+  dockerfilePath: '$(Build.SourcesDirectory)/app/Dockerfile'
+  buildContext: '$(Build.SourcesDirectory)/app'
+  tag: '$(Build.BuildId)'
+  # Only used by the optional Deploy stage:
+  acrLoginServer: 'acraz400p4demo123.azurecr.io'
+  azureServiceConnection: 'azure-rm-connection'
+  resourceGroup: 'rg-az400-p4'
+  aksName: 'aks-az400-p4'
+  deployToAks: false
+
+pool:
+  vmImage: 'ubuntu-latest'   # Microsoft-hosted agents already have Docker installed
+
+stages:
+- stage: Build
+  displayName: Build and push image
+  jobs:
+  - job: Docker
+    steps:
+    # Docker@2 with command buildAndPush builds from the existing Dockerfile,
+    # logs in to ACR through the service connection, and pushes every tag listed.
+    - task: Docker@2
+      displayName: Build and push to ACR
+      condition: ne(variables['Build.Reason'], 'PullRequest')
+      inputs:
+        command: buildAndPush
+        containerRegistry: $(dockerRegistryServiceConnection)
+        repository: $(imageRepository)
+        Dockerfile: $(dockerfilePath)
+        buildContext: $(buildContext)
+        tags: |
+          $(tag)
+          latest
+
+    # On pull requests, build only (no push) so broken Dockerfiles fail fast.
+    - task: Docker@2
+      displayName: Build only (PR validation)
+      condition: eq(variables['Build.Reason'], 'PullRequest')
+      inputs:
+        command: build
+        repository: $(imageRepository)
+        Dockerfile: $(dockerfilePath)
+        buildContext: $(buildContext)
+        tags: $(tag)
+
+    - publish: k8s
+      artifact: manifests
+
+# Optional stretch goal: deploy the pushed image to AKS.
+- stage: Deploy
+  displayName: Deploy to AKS
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['deployToAks'], 'true'), ne(variables['Build.Reason'], 'PullRequest'))
+  jobs:
+  - deployment: DeployAks
+    environment: dev
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: KubernetesManifest@1
+            displayName: Deploy manifests
+            inputs:
+              action: deploy
+              connectionType: azureResourceManager
+              azureSubscriptionConnection: $(azureServiceConnection)
+              azureResourceGroup: $(resourceGroup)
+              kubernetesCluster: $(aksName)
+              manifests: $(Pipeline.Workspace)/manifests/deployment.yaml
+              containers: $(acrLoginServer)/$(imageRepository):$(tag)

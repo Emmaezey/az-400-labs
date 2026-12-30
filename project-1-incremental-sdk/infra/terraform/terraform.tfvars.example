@@ -1,0 +1,8 @@
+subscription_id = "00000000-0000-0000-0000-000000000000"
+location        = "eastus"
+prefix          = "az400p1"
+ado_org_url     = "https://dev.azure.com/<your-org>"
+pool_name       = "Project1-MDP"
+image_version   = "1.0.0"
+# Stage 1: false. Stage 2 (after `packer build`): true
+deploy_pool = false

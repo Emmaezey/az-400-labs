@@ -1,0 +1,12 @@
+{
+  "name": "bug-gate-demo",
+  "version": "1.0.0",
+  "description": "Tiny Node.js app for the AZ-400 bug-count deployment gate lab",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "license": "MIT"
+}

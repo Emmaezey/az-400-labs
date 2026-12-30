@@ -1,0 +1,6 @@
+subscription_id  = "00000000-0000-0000-0000-000000000000"
+resource_group   = "rg-az400-p1"
+gallery_name     = "galaz400p1"
+image_definition = "ubuntu2404-fabrikam-sdk"
+image_version    = "1.0.0"
+location         = "eastus"

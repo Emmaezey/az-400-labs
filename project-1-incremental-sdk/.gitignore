@@ -1,0 +1,9 @@
+bin/
+obj/
+*.binlog
+vendor-sdk/dist/
+agent/docker/.env
+infra/terraform/.terraform/
+infra/terraform/*.tfstate*
+infra/terraform/terraform.tfvars
+image/packer/*.pkrvars.hcl

@@ -1,0 +1,55 @@
+# AZ-400 Project 1, GitHub Actions version.
+# GitHub-hosted runners are ephemeral like Microsoft-hosted agents, so the
+# incremental build + licensed SDK scenario needs a SELF-HOSTED runner that
+# keeps its _work folder and has the SDK installed (agent/docker, profile "github").
+name: project1-incremental
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/project1-incremental.yml']
+  workflow_dispatch:
+    inputs:
+      clean:
+        description: Force a clean (non-incremental) build
+        type: boolean
+        default: false
+
+env:
+  FABRIKAM_SDK_HOME: /opt/fabrikam/barcode-sdk/current
+  SOLUTION: app/Contoso.Inventory.slnx
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  build:
+    # Labels route the job to your runner, like demands do in Azure Pipelines.
+    runs-on: [self-hosted, linux, fabrikam-sdk]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          clean: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
+          fetch-depth: 1
+
+      - name: Show runner, workspace and SDK
+        run: |
+          echo "Runner: $RUNNER_NAME on $(hostname)"
+          [ -d app/src/Contoso.Inventory.Core/obj ] && echo "Workspace: WARM" || echo "Workspace: COLD"
+          echo "Fabrikam SDK $(cat "$FABRIKAM_SDK_HOME/VERSION")"
+
+      - run: dotnet restore "$SOLUTION"
+
+      - name: Build (incremental)
+        run: dotnet build "$SOLUTION" --no-restore -c Release -flp:"logfile=$RUNNER_TEMP/build.log;verbosity=detailed"
+
+      - name: Report what was recompiled
+        run: scripts/show-incremental-stats.sh "$RUNNER_TEMP/build.log"
+
+      - run: dotnet test "$SOLUTION" --no-build -c Release
+
+      - run: dotnet publish app/src/Contoso.Inventory.Cli --no-build -c Release -o "$RUNNER_TEMP/cli"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: contoso-inventory-cli
+          path: ${{ runner.temp }}/cli

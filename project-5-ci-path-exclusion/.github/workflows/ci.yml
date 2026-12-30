@@ -1,0 +1,39 @@
+# GitHub Actions equivalent of Project 5's Azure Pipelines trigger.
+name: ci
+
+on:
+  push:
+    branches: [main, 'feature/**']
+    paths-ignore:
+      - 'folder1/**'      # glob is required here: 'folder1' alone would only match a FILE named folder1
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'folder1/**'
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Show what triggered this run
+        run: |
+          echo "Event: ${{ github.event_name }}"
+          git diff --name-only HEAD~1 HEAD || true
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Unit tests
+        working-directory: app
+        run: |
+          pip install -r requirements.txt
+          python -m pytest -q
+
+      - name: Build container image (no push)
+        run: docker build -t project5-api:${{ github.sha }} app

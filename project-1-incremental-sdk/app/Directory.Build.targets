@@ -1,0 +1,13 @@
+<Project>
+  <!-- Fail fast with a readable message when the build runs on an agent without the SDK
+       (for example a Microsoft-hosted agent). This is the "why" behind Project 1's answer. -->
+  <Target Name="EnsureFabrikamSdk" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(UsesFabrikamSdk)' == 'true'">
+    <Error Condition="'$(FabrikamSdkHome)' == ''"
+           Code="FAB001"
+           Text="FABRIKAM_SDK_HOME is not set. The Fabrikam Barcode SDK must be installed on the build agent (use the self-hosted pool)." />
+    <Error Condition="'$(FabrikamSdkHome)' != '' AND !Exists('$(FabrikamSdkHome)/lib/Fabrikam.Barcode.dll')"
+           Code="FAB002"
+           Text="Fabrikam SDK not found at $(FabrikamSdkHome)/lib/Fabrikam.Barcode.dll." />
+  </Target>
+</Project>

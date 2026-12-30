@@ -1,0 +1,20 @@
+# Secrets and local settings
+.env
+*.tfvars
+!*.tfvars.example
+*.pem
+*.key
+
+# Terraform
+.terraform/
+*.tfstate*
+
+# Build output
+bin/
+obj/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.scannerwork/

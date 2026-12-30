@@ -1,0 +1,106 @@
+# AZ-400 Project 1: incremental builds + third-party SDK on self-hosted agents
+#
+# Runs on a SELF-HOSTED pool that already has the Fabrikam Barcode SDK installed:
+#   Project1-MDP    = Managed DevOps Pool, stateful agents from your Packer image (Azure, exam answer)
+#   Project1-Docker = the local Docker agent from agent/docker (free practice)
+
+parameters:
+  - name: agentPool
+    displayName: Agent pool
+    type: string
+    default: Project1-MDP
+    values:
+      - Project1-MDP
+      - Project1-Docker
+  - name: cleanWorkspace
+    displayName: Force a clean (non-incremental) build
+    type: boolean
+    default: false
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app/*
+      - pipelines/azure-pipelines.yml
+
+pr: none
+
+variables:
+  buildConfiguration: Release
+  solution: app/Contoso.Inventory.slnx
+  # Same install path on both agent types (Packer image and Docker image).
+  FABRIKAM_SDK_HOME: /opt/fabrikam/barcode-sdk/current
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  - job: Build
+    displayName: Build on ${{ parameters.agentPool }}
+    pool:
+      name: ${{ parameters.agentPool }}
+      ${{ if eq(parameters.agentPool, 'Project1-MDP') }}:
+        demands:
+          # Managed DevOps Pools: pick the image by its alias
+          - ImageOverride -equals fabrikam-sdk
+      ${{ else }}:
+        demands:
+          # Classic self-hosted agent: env var on the agent = capability
+          - FABRIKAM_SDK_HOME
+
+    # No "workspace: clean" by default -> the agent keeps s/ (sources) and bin/obj
+    # between runs, so MSBuild only recompiles what changed.
+    ${{ if parameters.cleanWorkspace }}:
+      workspace:
+        clean: all
+
+    steps:
+      - checkout: self
+        clean: false # do NOT run "git clean -ffdx": keep bin/ and obj/
+        fetchDepth: 1
+
+      - bash: |
+          echo "Agent           : $(Agent.Name) on $(hostname)"
+          echo "Workspace       : $(Pipeline.Workspace)"
+          if [ -d app/src/Contoso.Inventory.Core/obj ]; then
+            echo "Workspace state : WARM (bin/obj from an earlier run are present)"
+          else
+            echo "Workspace state : COLD (first run on this agent, or workspace cleaned)"
+          fi
+          echo "Fabrikam SDK    : $(cat "$FABRIKAM_SDK_HOME/VERSION") at $FABRIKAM_SDK_HOME"
+          dotnet --version
+        displayName: Show agent, workspace and SDK
+
+      - bash: dotnet restore "$(solution)"
+        displayName: Restore NuGet packages
+
+      - bash: |
+          dotnet build "$(solution)" --no-restore -c $(buildConfiguration) \
+            -flp:"logfile=$(Agent.TempDirectory)/build.log;verbosity=detailed"
+        displayName: Build (incremental)
+
+      - bash: scripts/show-incremental-stats.sh "$(Agent.TempDirectory)/build.log"
+        displayName: Report what was recompiled
+
+      - bash: |
+          dotnet test "$(solution)" --no-build -c $(buildConfiguration) \
+            --logger trx --results-directory "$(Agent.TempDirectory)/TestResults"
+        displayName: Test
+
+      - task: PublishTestResults@2
+        condition: succeededOrFailed()
+        inputs:
+          testResultsFormat: VSTest
+          testResultsFiles: '$(Agent.TempDirectory)/TestResults/*.trx'
+
+      - bash: |
+          dotnet publish app/src/Contoso.Inventory.Cli --no-build -c $(buildConfiguration) \
+            -o "$(Build.ArtifactStagingDirectory)/cli"
+        displayName: Publish CLI
+
+      - task: PublishPipelineArtifact@1
+        inputs:
+          targetPath: $(Build.ArtifactStagingDirectory)/cli
+          artifact: contoso-inventory-cli

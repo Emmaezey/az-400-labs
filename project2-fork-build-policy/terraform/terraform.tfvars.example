@@ -1,0 +1,4 @@
+upstream_project_name = "Project2"
+team2_project_name    = "Team2-Sandbox"
+team2_members         = ["dev1@example.com"]
+required_reviewers    = 1

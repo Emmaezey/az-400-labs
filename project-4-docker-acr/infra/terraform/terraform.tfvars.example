@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars and edit.
+acr_name   = "acraz400p4demo123"
+location   = "eastus"
+deploy_aks = false

@@ -1,0 +1,97 @@
+# AZ-400 Project 3 - "Project3 will be integrated with SonarQube"
+# Flow:  install -> SonarQubePrepare -> test (coverage) -> SonarQubeAnalyze -> SonarQubePublish -> (gate decides) -> docker build
+#
+# Prerequisites (README steps 3-5):
+#   - "SonarQube" extension by SonarSource installed in your Azure DevOps organization
+#   - A service connection of type "SonarQube" named  sc-sonarqube  (server URL + user token)
+trigger:
+  branches:
+    include: [ main ]
+  paths:
+    include: [ app/* ]
+
+pr:
+  branches:
+    include: [ main ]
+
+variables:
+  sonarServiceConnection: 'sc-sonarqube'
+  sonarProjectKey: 'az400-project3-inventory'
+  pythonVersion: '3.12'
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: CodeQuality
+    displayName: Build, test and SonarQube analysis
+    jobs:
+      - job: Analyze
+        steps:
+          - checkout: self
+            fetchDepth: 0   # full history gives SonarQube accurate blame / "new code" data
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: $(pythonVersion)
+
+          # 1) PREPARE must run BEFORE the build/test steps. It reads the service
+          #    connection and writes the scanner settings into the job environment.
+          - task: SonarQubePrepare@8
+            displayName: Prepare analysis on SonarQube
+            inputs:
+              SonarQube: $(sonarServiceConnection)
+              scannerMode: cli          # dotnet = .NET (MSBuild), other = Maven/Gradle, cli = everything else
+              configMode: manual
+              cliProjectKey: $(sonarProjectKey)
+              cliProjectName: 'AZ-400 Project 3 - Inventory'
+              cliSources: app/src
+              # sonar.qualitygate.wait=true below makes Analyze wait for the gate and FAIL the job if it is red
+              extraProperties: |
+                sonar.tests=app/tests
+                sonar.python.version=$(pythonVersion)
+                sonar.python.coverage.reportPaths=app/coverage.xml
+                sonar.python.xunit.reportPath=app/test-results.xml
+                sonar.qualitygate.wait=true
+                sonar.qualitygate.timeout=300
+
+          - script: |
+              python -m pip install --upgrade pip
+              pip install -r requirements-dev.txt
+              pytest --cov=src --cov-report=xml:coverage.xml --junitxml=test-results.xml
+            displayName: Install and run unit tests with coverage
+            workingDirectory: app
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFiles: app/test-results.xml
+              testRunTitle: Unit tests
+
+          - task: PublishCodeCoverageResults@2
+            inputs:
+              summaryFileLocation: app/coverage.xml
+
+          # 2) ANALYZE runs the scanner and uploads the report to SonarQube.
+          - task: SonarQubeAnalyze@8
+            displayName: Run code analysis
+            inputs:
+              jdkversion: JAVA_HOME_17_X64
+
+          # 3) PUBLISH polls SonarQube and shows the quality gate on the build summary tab.
+          - task: SonarQubePublish@8
+            displayName: Publish quality gate result
+            condition: always()   # show the result even when the gate failed the Analyze step
+            inputs:
+              pollingTimeoutSec: '300'
+
+  # Only reached when the quality gate passed (the Analyze step fails the stage otherwise)
+  - stage: Package
+    displayName: Build container image
+    dependsOn: CodeQuality
+    condition: succeeded()
+    jobs:
+      - job: Docker
+        steps:
+          - script: docker build -t inventory:$(Build.BuildId) app
+            displayName: docker build (push to ACR is Project 4)

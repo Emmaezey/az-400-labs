@@ -1,0 +1,26 @@
+# Build pipeline (CI). Produces the "webapp" artifact that the CLASSIC
+# release pipeline deploys to deployment group Group7.
+trigger:
+  branches:
+    include: [ main ]
+  paths:
+    include: [ app/* ]
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - task: CopyFiles@2
+    displayName: Stage site + deploy script
+    inputs:
+      SourceFolder: app
+      Contents: |
+        site/**
+        deploy.ps1
+      TargetFolder: $(Build.ArtifactStagingDirectory)/webapp
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish webapp artifact
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)/webapp
+      artifact: webapp

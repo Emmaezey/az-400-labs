@@ -1,0 +1,25 @@
+# AZ-400 Project 1: the "wrong answer" on purpose.
+# Microsoft-hosted agents are a fresh VM for every job and you cannot pre-install
+# a licensed SDK on them. Run this once and watch it fail with error FAB001.
+trigger: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  solution: app/Contoso.Inventory.slnx
+
+steps:
+  - task: UseDotNet@2
+    inputs:
+      packageType: sdk
+      version: 10.0.x
+
+  - bash: |
+      echo "Agent: $(Agent.Name)  (Microsoft-hosted, brand-new VM)"
+      [ -d app/src/Contoso.Inventory.Core/obj ] && echo "WARM" || echo "COLD workspace: every run is a full build"
+      echo "FABRIKAM_SDK_HOME='${FABRIKAM_SDK_HOME:-<not set>}'"
+    displayName: Show agent state
+
+  - bash: dotnet build "$(solution)" -c Release
+    displayName: Build (expected to fail with FAB001)

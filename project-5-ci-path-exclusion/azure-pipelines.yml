@@ -1,0 +1,61 @@
+# Project 5: build on ANY change EXCEPT changes inside /folder1
+# AZ-400 objective: configure CI triggers with branch and path filters.
+
+trigger:
+  batch: false
+  branches:
+    include:
+      - main
+      - feature/*
+  paths:
+    exclude:
+      - folder1        # paths are relative to the repo root; a folder name excludes everything under it
+                       # (classic UI writes the same filter as /folder1)
+
+# In Azure Repos the YAML `pr:` keyword is IGNORED. PR validation comes from a
+# branch policy (Build validation) on main, which has its own path filter.
+# scripts/setup-azdo.sh creates that policy with the same /folder1 exclusion.
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  imageName: project5-api
+
+stages:
+  - stage: Build
+    displayName: Build and test
+    jobs:
+      - job: Test
+        steps:
+          - script: |
+              echo "Triggered by: $(Build.Reason)"
+              echo "Source version: $(Build.SourceVersion)"
+              echo "Commit message: $(Build.SourceVersionMessage)"
+              echo "Files changed in this commit:"
+              git diff-tree --no-commit-id --name-only -r $(Build.SourceVersion)
+            displayName: Show what triggered this run
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+
+          - script: |
+              pip install -r app/requirements.txt
+              cd app && python -m pytest -q --junitxml=$(Agent.TempDirectory)/test-results.xml
+            displayName: Unit tests
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFiles: $(Agent.TempDirectory)/test-results.xml
+
+          - task: Docker@2
+            displayName: Build container image (no push)
+            inputs:
+              command: build
+              repository: $(imageName)
+              Dockerfile: app/Dockerfile
+              buildContext: app
+              tags: $(Build.BuildId)
